@@ -217,7 +217,7 @@
 
             <div class="mb-4">
                 <h2 class="text-xl font-bold text-blue-900">Schedule & Game Results</h2>
-                <p class="text-sm text-gray-500">Set upcoming opponents, record final scores, and share directly to WhatsApp.</p>
+                <p class="text-sm text-gray-500">Set upcoming opponents and record final scores.</p>
             </div>
 
             <div class="bg-white shadow rounded-lg overflow-hidden border border-gray-200">
@@ -230,7 +230,6 @@
                                 <th scope="col" class="py-3 px-4 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider">Opponent Team</th>
                                 <th scope="col" class="py-3 px-4 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider">Havoc Runs</th>
                                 <th scope="col" class="py-3 px-4 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider">Opp Runs</th>
-                                <th scope="col" class="py-3 px-4 text-right text-xs font-semibold text-blue-900 uppercase tracking-wider">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="results-body" class="bg-white divide-y divide-gray-200">
@@ -896,12 +895,6 @@
                     <td class="py-3 px-4 whitespace-nowrap border-b border-gray-100 text-center">
                         <input type="number" id="them-${game.num}" value="${res.theirScore}" min="0" placeholder="-" class="w-16 text-center text-sm font-bold border-gray-300 rounded-md shadow-sm focus:ring-blue-900 focus:border-blue-900 p-1.5 border" onchange="updateGameData('${game.num}', 'theirScore', this.value)">
                     </td>
-                    <td class="py-3 px-4 whitespace-nowrap border-b border-gray-100 text-right">
-                        <button onclick="shareWhatsApp(${index})" class="inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-md shadow-sm text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500">
-                            <svg class="w-4 h-4 mr-1.5" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51a12.8 12.8 0 00-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>
-                            WhatsApp
-                        </button>
-                    </td>
                 </tr>`;
             });
             
@@ -1011,26 +1004,60 @@
 
             const numPlayers = availablePlayers.length;
             const numSitOutsPerInning = Math.max(0, numPlayers - 9);
-            const sitCounts = {};
-            availablePlayers.forEach(p => sitCounts[p.name] = 0);
-
-            // Core 9 positions ordered by rough defensive priority
-            const posRequirements = ['Pitcher', 'Catcher', '1st Base', 'Shortstop', '3rd Base', '2nd Base', 'Center Field', 'Left Field', 'Right Field'];
             
-            // Map the specific lineup positions back to the generic Comfort Matrix categories
+            const sitCounts = {};
+            const pitchCounts = {};
+            const outfieldCounts = {};
+            availablePlayers.forEach(p => {
+                sitCounts[p.name] = 0;
+                pitchCounts[p.name] = 0;
+                outfieldCounts[p.name] = 0;
+            });
+
             const matrixMap = {
                 'Pitcher': 'Pitcher', 'Catcher': 'Catcher', '1st Base': '1st Base',
                 'Shortstop': 'Infield', '3rd Base': 'Infield', '2nd Base': 'Infield',
                 'Center Field': 'Outfield', 'Left Field': 'Outfield', 'Right Field': 'Outfield'
             };
 
+            // Pre-assign Catchers (3 pairs of consecutive innings) to satisfy the exact requirement
+            let catcherCandidates = availablePlayers.filter(p => teamState.matrix[p.name]['Catcher'] !== 'low');
+            let selectedCatchers = [];
+            for(let i=0; i<3; i++) {
+                if(catcherCandidates.length > 0) {
+                    let pickIdx = Math.floor(Math.random() * catcherCandidates.length);
+                    selectedCatchers.push(catcherCandidates[pickIdx]);
+                    catcherCandidates.splice(pickIdx, 1);
+                } else {
+                    let fallbackCandidates = availablePlayers.filter(p => !selectedCatchers.includes(p));
+                    if(fallbackCandidates.length > 0) {
+                        let pickIdx = Math.floor(Math.random() * fallbackCandidates.length);
+                        selectedCatchers.push(fallbackCandidates[pickIdx]);
+                        fallbackCandidates.splice(pickIdx, 1);
+                    } else {
+                        selectedCatchers.push(availablePlayers[0]);
+                    }
+                }
+            }
+
+            teamState.lineups[gameNum][selectedCatchers[0].name][0] = 'Catcher';
+            teamState.lineups[gameNum][selectedCatchers[0].name][1] = 'Catcher';
+            teamState.lineups[gameNum][selectedCatchers[1].name][2] = 'Catcher';
+            teamState.lineups[gameNum][selectedCatchers[1].name][3] = 'Catcher';
+            teamState.lineups[gameNum][selectedCatchers[2].name][4] = 'Catcher';
+            teamState.lineups[gameNum][selectedCatchers[2].name][5] = 'Catcher';
+
             for (let inn = 0; inn < 6; inn++) {
-                // 1. Determine Sit Outs for this inning
-                let pool = [...availablePlayers];
+                // 1. Identify who is actively catching this inning and exclude from the general pool
+                let activeCatcher = null;
+                if (inn < 2) activeCatcher = selectedCatchers[0];
+                else if (inn < 4) activeCatcher = selectedCatchers[1];
+                else activeCatcher = selectedCatchers[2];
+
+                let pool = availablePlayers.filter(p => p.name !== activeCatcher.name);
                 
-                // Shuffle pool to introduce randomness before sorting
+                // Shuffle pool to introduce randomness before sorting by sit counts
                 pool.sort(() => Math.random() - 0.5);
-                // Sort by sit count ascending to ensure fairness
                 pool.sort((a, b) => sitCounts[a.name] - sitCounts[b.name]);
                 
                 const sittingThisInning = pool.slice(0, numSitOutsPerInning);
@@ -1041,28 +1068,54 @@
                     sitCounts[p.name]++;
                 });
 
-                // 2. Assign Positions for active players
-                let availablePos = posRequirements.slice(0, activeThisInning.length);
+                // 2. Assign remaining positions for active players
+                // Ordered to ensure outfield gets filled first by those needing the innings
+                let posToFill = ['Pitcher', 'Center Field', 'Left Field', 'Right Field', '1st Base', 'Shortstop', '3rd Base', '2nd Base'];
+
+                // Truncate positions if we are fielding less than 9 players
+                while(posToFill.length > activeThisInning.length) {
+                    if(posToFill.includes('Right Field')) posToFill.splice(posToFill.indexOf('Right Field'), 1);
+                    else if(posToFill.includes('Left Field')) posToFill.splice(posToFill.indexOf('Left Field'), 1);
+                    else if(posToFill.includes('3rd Base')) posToFill.splice(posToFill.indexOf('3rd Base'), 1);
+                    else posToFill.pop();
+                }
                 
-                availablePos.forEach(pos => {
+                posToFill.forEach(pos => {
                     const matrixCategory = matrixMap[pos];
                     
-                    // Weight players based on their comfort matrix
-                    let candidates = activeThisInning.map(p => {
+                    // Enforce "should not play that position if low comfort"
+                    let candidates = activeThisInning.filter(p => teamState.matrix[p.name][matrixCategory] !== 'low');
+
+                    // Enforce "Pitcher max 2 innings"
+                    if (pos === 'Pitcher') {
+                        candidates = candidates.filter(p => pitchCounts[p.name] < 2);
+                    }
+                    
+                    // Priority filter to hit "Everyone plays outfield at least 2 innings"
+                    if (pos.includes('Field')) {
+                        let priorityCandidates = candidates.filter(p => outfieldCounts[p.name] < 2);
+                        if(priorityCandidates.length > 0) candidates = priorityCandidates;
+                    }
+
+                    // Strict fallback only if mathematically impossible to find a matching candidate
+                    if (candidates.length === 0) {
+                         candidates = activeThisInning;
+                    }
+
+                    let weightedCandidates = candidates.map(p => {
                         const comfort = teamState.matrix[p.name][matrixCategory];
-                        let weight = 1; // Base weight (None)
+                        let weight = 1; 
                         if (comfort === 'high') weight = 10;
                         if (comfort === 'medium') weight = 5;
-                        if (comfort === 'low') weight = 2;
                         return { player: p, weight };
                     });
 
                     // Weighted random choice selection
-                    const totalWeight = candidates.reduce((sum, c) => sum + c.weight, 0);
+                    const totalWeight = weightedCandidates.reduce((sum, c) => sum + c.weight, 0);
                     let randomVal = Math.random() * totalWeight;
-                    let selectedPlayer = candidates[0].player;
+                    let selectedPlayer = weightedCandidates[0].player;
                     
-                    for (let c of candidates) {
+                    for (let c of weightedCandidates) {
                         randomVal -= c.weight;
                         if (randomVal <= 0) {
                             selectedPlayer = c.player;
@@ -1072,11 +1125,14 @@
 
                     teamState.lineups[gameNum][selectedPlayer.name][inn] = pos;
                     
+                    if (pos === 'Pitcher') pitchCounts[selectedPlayer.name]++;
+                    if (pos.includes('Field')) outfieldCounts[selectedPlayer.name]++;
+                    
                     // Remove selected player from active pool for the next position loop
                     activeThisInning.splice(activeThisInning.findIndex(p => p.name === selectedPlayer.name), 1);
                 });
                 
-                // Any remaining active players get 'Sit Out' (fallback)
+                // Any remaining active players get 'Sit Out' (fallback edge case)
                 activeThisInning.forEach(p => {
                     teamState.lineups[gameNum][p.name][inn] = 'Sit Out';
                     sitCounts[p.name]++;
@@ -1166,26 +1222,6 @@
         window.updateGameData = function(gameNum, field, value) {
             teamState.results[gameNum][field] = value;
             saveToFirebase();
-        };
-
-        window.shareWhatsApp = function(index) {
-            const game = games[index];
-            const dateStr = game.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            
-            const res = teamState.results[game.num];
-            const opponentName = res.opponent.trim() || "Opponent";
-            const ourScore = res.ourScore.trim() || "?";
-            const theirScore = res.theirScore.trim() || "?";
-
-            const resultStatus = (parseInt(ourScore) > parseInt(theirScore)) ? "🎉 Great Win!" : 
-                                 (parseInt(ourScore) < parseInt(theirScore)) ? "💪 Tough game, we'll get 'em next time." : 
-                                 "🤝 Tie Game!";
-
-            const text = `⚾ *Havoc 205 Game Result* ⚾\n\n*Date:* ${dateStr}\n*Score:* Havoc 205 [ ${ourScore} ] - [ ${theirScore} ] ${opponentName}\n\n${resultStatus}`;
-            
-            const encodedText = encodeURIComponent(text);
-            const whatsappUrl = `https://wa.me/?text=${encodedText}`;
-            window.open(whatsappUrl, '_blank');
         };
 
         function generateContacts() {
