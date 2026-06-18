@@ -149,6 +149,10 @@
                         <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
                         Auto-Build
                     </button>
+                    <button onclick="printLineup()" class="w-full sm:w-auto bg-green-600 text-white font-bold px-4 py-2 rounded-md hover:bg-green-700 transition-colors shadow flex justify-center items-center">
+                        <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
+                        Print Lineup
+                    </button>
                     <select id="lineup-game-select" onchange="renderLineup()" class="block w-full sm:w-64 pl-3 pr-8 py-2 text-base border-gray-300 focus:outline-none focus:ring-blue-900 focus:border-blue-900 sm:text-sm rounded-md shadow-sm border">
                         </select>
                 </div>
@@ -156,7 +160,7 @@
 
             <div class="bg-white shadow rounded-lg overflow-hidden border border-gray-200">
                 <div class="table-container overflow-x-auto w-full">
-                    <table class="min-w-full divide-y divide-gray-200" style="min-width: 950px;">
+                    <table class="min-w-full divide-y divide-gray-200" style="min-width: 1050px;">
                         <thead class="bg-gray-100">
                             <tr>
                                 <th scope="col" class="sticky-col py-3 px-4 text-left text-xs font-semibold text-blue-900 uppercase tracking-wider w-40">Available Players</th>
@@ -166,7 +170,9 @@
                                 <th scope="col" class="py-3 px-2 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider w-24">Inn 4</th>
                                 <th scope="col" class="py-3 px-2 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider w-24">Inn 5</th>
                                 <th scope="col" class="py-3 px-2 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider w-24">Inn 6</th>
-                                <th scope="col" class="py-3 px-2 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider w-20">Sits</th>
+                                <th scope="col" class="py-3 px-2 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider w-16">Inf</th>
+                                <th scope="col" class="py-3 px-2 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider w-16">Outf</th>
+                                <th scope="col" class="py-3 px-2 text-center text-xs font-semibold text-blue-900 uppercase tracking-wider w-16">Sits</th>
                             </tr>
                         </thead>
                         <tbody id="lineup-body" class="bg-white divide-y divide-gray-200">
@@ -725,11 +731,22 @@
                     html += `</select></td>`;
                 }
 
-                // Calculate Sit Count right away
+                // Calculate counts right away
                 const sitCount = positionsAssigned.filter(p => p === 'Sit Out').length;
-                const sitClass = sitCount > 2 ? "text-xs font-bold text-red-600 bg-red-100 px-2 py-1 rounded" : "text-xs font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded";
+                const outCount = positionsAssigned.filter(p => p.includes('Field')).length;
+                const inCount = positionsAssigned.filter(p => p !== 'Sit Out' && !p.includes('Field')).length;
+
+                const inClass = "text-xs font-bold text-blue-700 bg-blue-100 px-2 py-1 rounded";
+                const outClass = outCount < 2 ? "text-xs font-bold text-red-600 bg-red-100 px-2 py-1 rounded border border-red-200" : "text-xs font-bold text-green-700 bg-green-100 px-2 py-1 rounded";
+                const sitClass = sitCount > 2 ? "text-xs font-bold text-red-600 bg-red-100 px-2 py-1 rounded border border-red-200" : "text-xs font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded";
 
                 html += `
+                    <td class="py-2 px-2 whitespace-nowrap text-center border-b border-gray-100">
+                        <span id="incount-${gameNum}-${safeId(player.name)}" class="${inClass}">${inCount}</span>
+                    </td>
+                    <td class="py-2 px-2 whitespace-nowrap text-center border-b border-gray-100">
+                        <span id="outcount-${gameNum}-${safeId(player.name)}" class="${outClass}">${outCount}</span>
+                    </td>
                     <td class="py-2 px-2 whitespace-nowrap text-center border-b border-gray-100">
                         <span id="sitcount-${gameNum}-${safeId(player.name)}" class="${sitClass}">${sitCount}</span>
                     </td>
@@ -737,6 +754,63 @@
             });
 
             tbody.innerHTML = html;
+        };
+
+        window.printLineup = function() {
+            const gameSelect = document.getElementById('lineup-game-select');
+            const gameNum = gameSelect.value;
+            
+            if (!gameNum) {
+                alert("Please select a game first to print the lineup.");
+                return;
+            }
+
+            const gameObj = games.find(g => g.num === gameNum);
+            const dateStr = gameObj ? gameObj.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+            const oppStr = teamState.results[gameNum]?.opponent || (gameObj ? gameObj.opponent : '');
+
+            const availablePlayers = players.filter(p => teamState.availability[p.name] && teamState.availability[p.name]['G' + gameNum] === 'attending');
+
+            let printWindow = window.open('', '', 'height=600,width=800');
+            printWindow.document.write('<html><head><title>Print Lineup</title>');
+            printWindow.document.write('<style>');
+            printWindow.document.write('body { font-family: sans-serif; padding: 20px; }');
+            printWindow.document.write('h1 { text-align: center; margin-bottom: 5px; font-size: 24px; }');
+            printWindow.document.write('h3 { text-align: center; margin-top: 0; color: #555; margin-bottom: 20px; font-size: 16px; }');
+            printWindow.document.write('table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }');
+            printWindow.document.write('th, td { border: 1px solid #333; padding: 10px; text-align: center; font-size: 14px; }');
+            printWindow.document.write('th { background-color: #f2f2f2; font-weight: bold; }');
+            printWindow.document.write('.player-name { text-align: left; font-weight: bold; width: 25%; }');
+            printWindow.document.write('@media print { body { padding: 0; } }');
+            printWindow.document.write('</style>');
+            printWindow.document.write('</head><body>');
+            printWindow.document.write(`<h1>Havoc 205 - Game ${gameNum} Lineup</h1>`);
+            printWindow.document.write(`<h3>${dateStr} ${oppStr ? '| ' + oppStr : ''}</h3>`);
+
+            printWindow.document.write('<table>');
+            printWindow.document.write('<thead><tr><th class="player-name">Player Name</th><th>Inn 1</th><th>Inn 2</th><th>Inn 3</th><th>Inn 4</th><th>Inn 5</th><th>Inn 6</th></tr></thead>');
+            printWindow.document.write('<tbody>');
+
+            availablePlayers.forEach(p => {
+                const pos = teamState.lineups[gameNum][p.name] || ['Sit Out', 'Sit Out', 'Sit Out', 'Sit Out', 'Sit Out', 'Sit Out'];
+                printWindow.document.write('<tr>');
+                printWindow.document.write(`<td class="player-name">${p.name}</td>`);
+                for (let i = 0; i < 6; i++) {
+                    printWindow.document.write(`<td>${pos[i]}</td>`);
+                }
+                printWindow.document.write('</tr>');
+            });
+
+            printWindow.document.write('</tbody></table>');
+            printWindow.document.write('</body></html>');
+            printWindow.document.close();
+            printWindow.focus();
+            
+            // Allow a small delay for rendering before opening the print dialog
+            setTimeout(() => {
+                printWindow.print();
+                printWindow.close();
+            }, 250);
         };
 
         function getLineupClass(pos) {
@@ -922,7 +996,7 @@
                         }
                     }
                 });
-                updateSitCounts(activeGame);
+                updatePlayerCounts(activeGame);
             }
 
             // Matrix Sync
@@ -1174,25 +1248,37 @@
             teamState.lineups[gameNum][playerName][inningIdx] = newPos;
             selectElem.className = `${getLineupClass(newPos)} w-full text-center py-1 text-[11px] border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-900 transition-colors cursor-pointer shadow-sm`;
             
-            updateSitCounts(gameNum);
+            updatePlayerCounts(gameNum);
             saveToFirebase();
         };
 
-        function updateSitCounts(gameNum) {
+        function updatePlayerCounts(gameNum) {
             const availablePlayers = players.filter(p => teamState.availability[p.name] && teamState.availability[p.name]['G' + gameNum] === 'attending');
             availablePlayers.forEach(p => {
                 // --- SAFETY CHECK ---
                 if (!teamState.lineups[gameNum] || !teamState.lineups[gameNum][p.name]) return;
                 
-                let sitCount = teamState.lineups[gameNum][p.name].filter(pos => pos === 'Sit Out').length;
-                const countEl = document.getElementById(`sitcount-${gameNum}-${safeId(p.name)}`);
-                if (countEl) {
-                    countEl.innerText = sitCount;
-                    if (sitCount > 2) {
-                        countEl.className = "text-xs font-bold text-red-600 bg-red-100 px-2 py-1 rounded border border-red-200";
-                    } else {
-                        countEl.className = "text-xs font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded";
-                    }
+                const positionsAssigned = teamState.lineups[gameNum][p.name];
+                let sitCount = positionsAssigned.filter(pos => pos === 'Sit Out').length;
+                let outCount = positionsAssigned.filter(pos => pos.includes('Field')).length;
+                let inCount = positionsAssigned.filter(pos => pos !== 'Sit Out' && !pos.includes('Field')).length;
+                
+                const inEl = document.getElementById(`incount-${gameNum}-${safeId(p.name)}`);
+                if (inEl) {
+                    inEl.innerText = inCount;
+                    inEl.className = "text-xs font-bold text-blue-700 bg-blue-100 px-2 py-1 rounded";
+                }
+
+                const outEl = document.getElementById(`outcount-${gameNum}-${safeId(p.name)}`);
+                if (outEl) {
+                    outEl.innerText = outCount;
+                    outEl.className = outCount < 2 ? "text-xs font-bold text-red-600 bg-red-100 px-2 py-1 rounded border border-red-200" : "text-xs font-bold text-green-700 bg-green-100 px-2 py-1 rounded";
+                }
+
+                const sitEl = document.getElementById(`sitcount-${gameNum}-${safeId(p.name)}`);
+                if (sitEl) {
+                    sitEl.innerText = sitCount;
+                    sitEl.className = sitCount > 2 ? "text-xs font-bold text-red-600 bg-red-100 px-2 py-1 rounded border border-red-200" : "text-xs font-bold text-gray-700 bg-gray-100 px-2 py-1 rounded";
                 }
             });
         }
